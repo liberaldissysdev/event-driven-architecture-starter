@@ -4,6 +4,8 @@ package site
 import (
 	"context"
 	"fmt"
+	"net/url"
+	"strings"
 
 	"gorm.io/driver/postgres"
 	"gorm.io/gorm"
@@ -31,6 +33,11 @@ type AddParams struct {
 //
 //encore:api public method=POST path=/site
 func (s *Service) Add(ctx context.Context, p *AddParams) (*Site, error) {
+	normalized, err := normalizeURL(p.URL)
+	if err != nil {
+		return nil, err
+	}
+
 	// Prevent abuse by limiting the number of sites to 20.
 	var count int64
 	if err := s.db.Model(&Site{}).Count(&count).Error; err != nil {
@@ -39,7 +46,7 @@ func (s *Service) Add(ctx context.Context, p *AddParams) (*Site, error) {
 		return nil, fmt.Errorf("too many sites")
 	}
 
-	site := &Site{URL: p.URL}
+	site := &Site{URL: normalized}
 	if err := s.db.Create(site).Error; err != nil {
 		return nil, err
 	}
@@ -47,6 +54,33 @@ func (s *Service) Add(ctx context.Context, p *AddParams) (*Site, error) {
 		return nil, err
 	}
 	return site, nil
+}
+
+// normalizeURL trims surrounding whitespace, defaults to https when no
+// scheme is given, and rejects URLs that are not http/https with a host.
+func normalizeURL(raw string) (string, error) {
+	u := strings.TrimSpace(raw)
+	if u == "" {
+		return "", fmt.Errorf("url must not be empty")
+	}
+
+	lower := strings.ToLower(u)
+	if !strings.Contains(lower, "://") {
+		u = "https://" + u
+	}
+
+	parsed, err := url.Parse(u)
+	if err != nil {
+		return "", fmt.Errorf("invalid url %q: %w", raw, err)
+	}
+	parsed.Scheme = strings.ToLower(parsed.Scheme)
+	if parsed.Scheme != "http" && parsed.Scheme != "https" {
+		return "", fmt.Errorf("url scheme must be http or https, got %q", parsed.Scheme)
+	}
+	if parsed.Host == "" {
+		return "", fmt.Errorf("url must include a host")
+	}
+	return parsed.String(), nil
 }
 
 type ListResponse struct {
