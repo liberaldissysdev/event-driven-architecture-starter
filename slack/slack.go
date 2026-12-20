@@ -8,12 +8,19 @@ import (
 	"fmt"
 	"io"
 	"net/http"
+	"time"
 
 	"encore.app/monitor"
 
 	"encore.dev/pubsub"
 	"encore.dev/rlog"
 )
+
+// notifyTimeout caps how long a Slack webhook call may take so a slow or
+// unresponsive Slack does not block the pub/sub subscription.
+const notifyTimeout = 10 * time.Second
+
+var httpClient = &http.Client{Timeout: notifyTimeout}
 
 // This is a service struct, learn more: https://encore.dev/docs/go/primitives/service-structs
 //
@@ -57,7 +64,7 @@ func (s *Service) Notify(ctx context.Context, p *NotifyParams) error {
 	if err != nil {
 		return err
 	}
-	resp, err := http.DefaultClient.Do(req)
+	resp, err := httpClient.Do(req)
 	if err != nil {
 		return err
 	}

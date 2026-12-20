@@ -6,6 +6,7 @@ import (
 	"io"
 	"net/http"
 	"net/http/httptest"
+	"strings"
 	"testing"
 )
 
@@ -13,6 +14,23 @@ import (
 // It supports all the same flags that the `go test` command does.
 // You automatically get tracing for tests in the local dev dash: http://localhost:9400
 // Learn more: https://encore.dev/docs/go/develop/testing
+func TestNotifyHTTPError(t *testing.T) {
+	srv := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		w.WriteHeader(http.StatusBadRequest)
+		_, _ = io.WriteString(w, "invalid webhook")
+	}))
+	t.Cleanup(srv.Close)
+
+	svc := &Service{webhookURL: srv.URL}
+	err := svc.Notify(context.Background(), &NotifyParams{Text: "test"})
+	if err == nil {
+		t.Fatal("got nil error, want an error for non-2xx response")
+	}
+	if !strings.Contains(err.Error(), "400") || !strings.Contains(err.Error(), "invalid webhook") {
+		t.Errorf("got error %q, want it to include status and body", err)
+	}
+}
+
 func TestNotify(t *testing.T) {
 	var payload []byte
 	handler := func(w http.ResponseWriter, req *http.Request) {

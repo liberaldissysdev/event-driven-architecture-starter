@@ -4,6 +4,7 @@ package monitor
 import (
 	"context"
 	"errors"
+	"fmt"
 
 	"encore.app/site"
 	"golang.org/x/sync/errgroup"
@@ -34,15 +35,23 @@ func CheckAll(ctx context.Context) error {
 		return err
 	}
 
-	// Check up to 8 sites concurrently.
-	g, ctx := errgroup.WithContext(ctx)
+	// Check up to 8 sites concurrently. Each check gets its own context
+	// and errors are collected per site, so one failing site (or a slow
+	// database) does not cancel the rest of the batch.
+	var g errgroup.Group
 	g.SetLimit(8)
-	for _, site := range resp.Sites {
+	errs := make([]error, len(resp.Sites))
+	for i, s := range resp.Sites {
 		g.Go(func() error {
-			return check(ctx, site)
+			if err := check(ctx, s); err != nil {
+				errs[i] = fmt.Errorf("check %s: %w", s.URL, err)
+			}
+			// Return nil so a single failure does not cancel the others.
+			return nil
 		})
 	}
-	return g.Wait()
+	g.Wait()
+	return errors.Join(errs...)
 }
 
 func check(ctx context.Context, site *site.Site) error {
